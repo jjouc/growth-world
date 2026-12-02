@@ -63,6 +63,7 @@ const cardTypes=[
  {id:'dishes',name:'洗碗卡',icon:'🍽️',description:'完成一次洗碗任务，和家长约定具体范围。',kind:'chore'},
  {id:'shoes',name:'摆鞋子卡',icon:'👟',description:'把家里的鞋子整理摆放一次。',kind:'chore'},
  {id:'tv-30',name:'看电视半小时卡',icon:'📺',description:'看电视 30 分钟，和家长约定使用时间。',kind:'leisure'},
+ {id:'learning-device-30',name:'看学习机半小时卡',icon:'📱',description:'使用学习机 30 分钟，和家长约定学习内容与使用时间。',kind:'leisure'},
  {id:'tv-60',name:'看电视一小时卡',icon:'📺',description:'看电视 60 分钟，和家长约定使用时间。',kind:'leisure'},
  {id:'playground',name:'游乐场卡',icon:'🎡',description:'加入待安排清单，和家长一起安排一次游乐场活动。',kind:'outing'},
  {id:'hike',name:'爬山卡',icon:'⛰️',description:'加入待安排清单，和家长一起安排一次爬山活动。',kind:'outing'},
@@ -266,9 +267,9 @@ function diamondDialog(){
 }
 function renderBlindBox(){
  const cards=state.draws.slice().sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
- return '<section class="blind-box"><div class="blind-box-art">'+pixelIcon('chest')+'<span>?</span></div><div class="blind-box-copy"><span class="chapter-label">村民的惊喜卡包</span><h2>今天会开出什么卡？</h2><p>绿宝石和红宝石合计 20 颗，或 1 颗钻石，抽一次。</p><div class="draw-buttons"><button class="primary" data-action="draw-box" data-currency="emerald" '+(balance()<20?'disabled':'')+'><span class="emerald"></span><span class="ruby"></span>合计 20 颗</button><button class="primary diamond-button" data-action="draw-box" data-currency="diamond" '+(diamondBalance()<1?'disabled':'')+'><span class="diamond"></span>1 颗钻石</button></div><p class="gem-payment-note">红宝石和绿宝石等值，可混合使用；先用绿宝石，再用红宝石。</p><button class="text-link" data-action="box-rules">查看七种卡片和规则</button></div></section><section class="panel card-collection"><h2>我的卡片清单</h2><p class="panel-sub">抽到后保存在这里，完成或使用后由家长核销。</p>'+(cards.length?'<div class="collected-cards">'+cards.map(r=>{const c=cardTypes.find(c=>c.id===r.cardId);return '<article class="collected-card'+(r.usedAt?' used':'')+'"><span class="card-symbol">'+c.icon+'</span><div><h3>'+esc(c.name)+'</h3><p>'+esc(c.description)+'</p><small>'+new Date(r.createdAt).toLocaleDateString('zh-CN')+' · '+(r.currency==='emerald'?paymentLabel(r):'1 颗钻石')+' · '+(r.usedAt?'已核销':c.kind==='outing'?'待安排':'待使用 / 完成')+'</small></div>'+(r.usedAt?'<span class="tag ok">已核销</span>':'<button class="secondary" data-action="use-card" data-id="'+esc(r.id)+'">家长核销</button>')+'</article>';}).join('')+'</div>':'<div class="muted-block">抽到的电视卡、家务卡和出游卡都会出现在这里。</div>')+'</section>';
+ return '<section class="blind-box"><div class="blind-box-art">'+pixelIcon('chest')+'<span>?</span></div><div class="blind-box-copy"><span class="chapter-label">村民的惊喜卡包</span><h2>今天会开出什么卡？</h2><p>绿宝石和红宝石合计 20 颗，或 1 颗钻石，抽一次。</p><div class="draw-buttons"><button class="primary" data-action="draw-box" data-currency="emerald" '+(balance()<20?'disabled':'')+'><span class="emerald"></span><span class="ruby"></span>合计 20 颗</button><button class="primary diamond-button" data-action="draw-box" data-currency="diamond" '+(diamondBalance()<1?'disabled':'')+'><span class="diamond"></span>1 颗钻石</button></div><p class="gem-payment-note">红宝石和绿宝石等值，可混合使用；先用绿宝石，再用红宝石。</p><button class="text-link" data-action="box-rules">查看八种卡片和规则</button></div></section><section class="panel card-collection"><h2>我的卡片清单</h2><p class="panel-sub">抽到后保存在这里，完成或使用后由家长核销。</p>'+(cards.length?'<div class="collected-cards">'+cards.map(r=>{const c=cardTypes.find(c=>c.id===r.cardId);return '<article class="collected-card'+(r.usedAt?' used':'')+'"><span class="card-symbol">'+c.icon+'</span><div><h3>'+esc(c.name)+'</h3><p>'+esc(c.description)+'</p><small>'+new Date(r.createdAt).toLocaleDateString('zh-CN')+' · '+(r.currency==='emerald'?paymentLabel(r):'1 颗钻石')+' · '+(r.usedAt?'已核销':c.kind==='outing'?'待安排':'待使用 / 完成')+'</small></div>'+(r.usedAt?'<span class="tag ok">已核销</span>':'<button class="secondary" data-action="use-card" data-id="'+esc(r.id)+'">家长核销</button>')+'</article>';}).join('')+'</div>':'<div class="muted-block">抽到的电视卡、家务卡和出游卡都会出现在这里。</div>')+'</section>';
 }
-function boxRules(){dialog('盲盒里的七种卡','<div class="box-rules">'+cardTypes.map(c=>'<div><span>'+c.icon+'</span><p><strong>'+esc(c.name)+'</strong><small>'+esc(c.description)+'</small></p></div>').join('')+'</div><p class="small">七种卡机会相同，每种 1/7，可以抽到重复卡。确认后扣除所选宝石并保存结果，不能取消抽取或退回宝石重抽。</p><div class="dialog-actions"><button class="primary" data-close>知道啦</button></div>');}
+function boxRules(){dialog('盲盒里的八种卡','<div class="box-rules">'+cardTypes.map(c=>'<div><span>'+c.icon+'</span><p><strong>'+esc(c.name)+'</strong><small>'+esc(c.description)+'</small></p></div>').join('')+'</div><p class="small">八种卡机会相同，每种 1/8，可以抽到重复卡。确认后扣除所选宝石并保存结果，不能取消抽取或退回宝石重抽。</p><div class="dialog-actions"><button class="primary" data-close>知道啦</button></div>');}
 function chooseCard(){const range=4294967296,limit=Math.floor(range/cardTypes.length)*cardTypes.length;const value=new Uint32Array(1);do{crypto.getRandomValues(value);}while(value[0]>=limit);return cardTypes[value[0]%cardTypes.length];}
 
 function renderRecords() {
@@ -309,7 +310,7 @@ async function updateOfflineStatus() {
  if(location.protocol==='file:'){el.textContent='直接打开文件不支持可靠的安装与离线缓存，请通过网页服务打开。';return;}
  if(!('serviceWorker' in navigator)||!window.isSecureContext){el.textContent='当前地址不支持离线安装。正式使用需要 HTTPS；电脑 localhost 可预览。';return;}
  const registration=await navigator.serviceWorker.getRegistration();
- const cache=await caches.open('growth-world-v5'); const ready=await cache.match('./index.html');
+ const cache=await caches.open('growth-world-v6'); const ready=await cache.match('./index.html');
  if(!el.isConnected)return;
  el.textContent=registration?.active&&ready?'离线文件已准备好。可以断网打开；记录仍保存在此设备。':'离线文件正在准备，请保持联网后重新查看。';
 }
@@ -367,7 +368,7 @@ document.addEventListener('click',async event=>{
  if(action==='draw-box'){
   const currency=b.dataset.currency;if(!['emerald','diamond'].includes(currency))return;
   const cost=currency==='emerald'?20:1;if((currency==='emerald'?balance():diamondBalance())<cost){toast('宝石不足，先完成今天的小任务。');return;}
-  dialog('打开一个盲盒？','<p>使用 '+(currency==='emerald'?paymentLabel({cost:20,...payment(20)}):'1 颗钻石')+'，随机抽一张卡。结果会保存到卡片清单。</p><p class="small">七种卡机会相同，可以重复。确认后不能取消抽取或退回宝石重抽。</p><div class="dialog-actions"><button class="secondary" data-close>先不抽</button><button class="primary" data-action="confirm-draw" data-currency="'+currency+'">确认抽取</button></div>');
+  dialog('打开一个盲盒？','<p>使用 '+(currency==='emerald'?paymentLabel({cost:20,...payment(20)}):'1 颗钻石')+'，随机抽一张卡。结果会保存到卡片清单。</p><p class="small">八种卡机会相同，可以重复。确认后不能取消抽取或退回宝石重抽。</p><div class="dialog-actions"><button class="secondary" data-close>先不抽</button><button class="primary" data-action="confirm-draw" data-currency="'+currency+'">确认抽取</button></div>');
  }
  if(action==='confirm-draw'){
   const currency=b.dataset.currency;if(!['emerald','diamond'].includes(currency))return;
