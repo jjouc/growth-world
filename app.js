@@ -18,6 +18,7 @@ const legacyDefaultState = () => ({version:1, settings:{nickname:'小小建造�
 ], redemptions:[], backupAt:null});
 let state, db, page='today', selectedDate=dateKey(), monthOffset=0, busy=false, pendingImport=null;
 let filters={subject:'全部科目',kind:'全部类型'}, toastTimer;
+const parent=ParentGate.create({getState:()=>state,commit,dialog,formError});
 const countDay = day => (day?.tasks || []).filter(Boolean).length;
 const extraTasks = ['英语语法学习','语文默写','数学计算','体育跳绳'];
 const countRuby = day => (day?.extraTasks || []).filter(Boolean).length;
@@ -80,7 +81,9 @@ function validateState(raw){
  let s=structuredClone(raw);
  if(s?.version===1){validateLegacyState(s);s.version=2;s.plans={};s.draws=[];Object.values(s.days).forEach(d=>Object.assign(d,{diamond:false,finishedAt:null,qualityChecks:[false,false,false]}));}
  if(s?.version===2){s.version=3;Object.values(s.days).forEach(d=>d.extraTasks=[null,null,null,null]);s.redemptions.forEach(r=>r.rubyCost=0);s.draws.forEach(r=>r.rubyCost=0);}
- if(!s||s.version!==3)throw new Error('不支持的备份版本。');
+ if(s?.version===3){s.version=4;s.parentLock=null;for(const r of s.rewards)r.listed=!s.redemptions.some(x=>x.rewardId===r.id);}
+ if(!s||s.version!==4||!ParentGate.valid(s.parentLock))throw new Error('不支持的备份版本或家长 PIN 格式不正确。');
+ if(!Array.isArray(s.rewards)||!s.rewards.every(r=>typeof r.listed==='boolean'))throw new Error('商品上架状态不正确。');
  const legacy=structuredClone(s);legacy.version=1;legacy.draws=[];validateLegacyState(legacy);
  const fail=()=>{throw new Error('备份中的宝石、额外任务、计划或卡片数据不正确。');};
  const time=v=>typeof v==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
@@ -279,10 +282,10 @@ function recordCard(r) {
  return '<article class="record-card"><span class="subject-badge '+recordSubjectClass(r.subject)+'">'+esc(r.subject)+'</span><div><h3>'+esc(r.title)+'</h3><div class="record-meta">'+prettyDate(r.date)+' · '+esc(r.kind)+'</div><p class="record-result">共 <strong>'+r.total+'</strong> '+(r.subject==='语文'&&r.kind==='默写'?'个字词':'题')+'，错 <strong>'+r.wrong+'</strong> '+(r.subject==='语文'&&r.kind==='默写'?'个':'题')+'</p><div class="tags">'+r.causes.map(c=>'<span class="tag">'+esc(c)+'</span>').join('')+'<span class="tag '+(r.followup==='独立完成'?'ok':'')+'">'+esc(r.followup)+'</span></div>'+(r.note?'<p class="record-note">'+esc(r.note)+'</p>':'')+'</div><div class="record-actions"><button class="quiet" data-action="edit-record" data-id="'+esc(r.id)+'">编辑</button><button class="quiet" data-action="delete-record" data-id="'+esc(r.id)+'">删除</button></div></article>';
 }
 function renderRewards() {
- const b=balance(),history=state.redemptions.slice().sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
- return renderBlindBox()+heading('村民商店','把小小的努力，换成一起期待的好时光。','<button class="secondary" data-action="new-reward">＋ 和家长约定奖励</button>')+
+ const listed=state.rewards.filter(r=>r.listed),b=balance(),history=state.redemptions.slice().sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
+ return renderBlindBox()+heading('村民商店','把小小的努力，换成一起期待的好时光。','<button class="secondary" data-action="manage-shop">家长管理商品</button>')+
  '<div class="info-strip" style="margin-top:0;margin-bottom:22px">累计获得 '+(earned()+rubyEarned())+' 颗 · 已兑换使用 '+spent()+' 颗 · 现在有 '+b+' 颗绿宝石与红宝石（等值，可合用）。日常陪伴、拥抱和基本玩耍时间照常。</div>'+
- (state.rewards.length?'<div class="shop-grid">'+state.rewards.map(r=>'<article class="shop-card"><div class="shop-illustration"><span aria-hidden="true">'+esc(r.icon)+'</span></div><div class="shop-body"><h3>'+esc(r.name)+'</h3><p>'+esc(r.description)+'</p><div class="row"><span class="price"><span class="emerald" aria-hidden="true"></span>'+r.cost+' 颗</span><button class="primary" data-action="redeem" data-id="'+esc(r.id)+'" '+(b<r.cost?'disabled':'')+'>'+(b>=r.cost?'兑换奖励':'还差 '+(r.cost-b)+' 颗')+'</button></div></div></article>').join('')+'</div>':empty('先一起约定一份小期待','选一个孩子喜欢、家长也方便兑现的奖励。','<button class="primary" data-action="new-reward">添加奖励</button>'))+
+ (listed.length?'<div class="shop-grid">'+listed.map(r=>'<article class="shop-card"><div class="shop-illustration"><span aria-hidden="true">'+esc(r.icon)+'</span></div><div class="shop-body"><h3>'+esc(r.name)+'</h3><p>'+esc(r.description)+'</p><div class="row"><span class="price"><span class="emerald" aria-hidden="true"></span>'+r.cost+' 颗</span><button class="primary" data-action="redeem" data-id="'+esc(r.id)+'" '+(b<r.cost?'disabled':'')+'>'+(b>=r.cost?'兑换奖励':'还差 '+(r.cost-b)+' 颗')+'</button></div></div></article>').join('')+'</div>':empty('货架暂时空了','兑换后的商品已下架，等家长手工上新。','<button class="primary" data-action="manage-shop">家长上新</button>'))+
  '<section class="panel" style="margin-top:23px"><h2>已经兑换的小期待</h2><p class="panel-sub">兑换后，历史方块仍然保留。家长兑现后点一下确认。</p>'+(history.length?history.map(r=>'<div class="history-line"><div>'+esc(r.name)+'<small>'+new Date(r.createdAt).toLocaleDateString('zh-CN')+' · '+paymentLabel(r)+' · '+(r.fulfilledAt?'已兑现':'待家长兑现')+'</small></div>'+(r.fulfilledAt?'<span class="tag ok">已兑现 ✓</span>':'<div><button class="secondary" data-action="fulfill" data-id="'+esc(r.id)+'">确认兑现</button><button class="quiet" data-action="cancel-redemption" data-id="'+esc(r.id)+'">取消</button></div>')+'</div>').join(''):'<div class="muted-block">你的第一份小期待，正在路上。</div>')+'</section>';
 }
 
@@ -297,7 +300,8 @@ function difficultyDialog() {
  dialog('困难有办法 · 三步卡','<div class="difficulty-help"><ol><li><strong>圈出来：</strong>圈出不会的题号或字词。</li><li><strong>说出来：</strong>指着卡住的地方说，比如“我不懂这个词”。</li><li><strong>继续一小步：</strong>得到提示后，自己写下一步。</li></ol><p>不要求答案一定正确，也不要求全程没有烦躁。家长提醒后完成，也算做到。</p></div><form id="difficulty-form"><label class="field">今天是哪一种？<select name="difficulty" required><option value="">请选择今天的情况</option>'+options(difficulties.slice(1),d.difficulty)+'</select></label><div class="muted-block">家长暂时没空帮忙：圈好题、提出求助，先做其他会做的题，也算达标。<br>今天没有卡住、顺利完成，也能获得这颗绿宝石。</div><div class="dialog-actions"><button class="secondary" type="button" data-action="return-day">回到当天任务</button><button class="primary" type="submit">记下办法，获得绿宝石</button></div></form>');
 }
 function settingsDialog() {
- dialog('家长设置与备份','<form id="settings-form"><div class="form-grid"><label class="field">孩子的昵称<input name="nickname" maxlength="30" required value="'+esc(state.settings.nickname)+'"></label><label class="field">周中开始时间<input name="startTime" type="time" required value="'+esc(state.settings.startTime)+'"></label></div><div class="weekend-settings"><h3>周末：前一晚一起约定</h3><div class="form-grid">'+weekendDates().map(key=>'<label class="field">'+prettyDate(key)+'<input type="time" name="plan-'+key+'" value="'+esc(state.plans[key]||'')+'"></label>').join('')+'</div><p class="small">周六、周日分别设置；留空表示还没有约定。周末当天也可从任务里设置。</p></div><button class="primary full-width" type="submit">保存设置</button></form><section class="setting-section"><h3>约定的奖励</h3>'+state.rewards.map(r=>'<div class="reward-setting"><span>'+esc(r.icon)+' '+esc(r.name)+' <small>'+r.cost+' 颗</small></span><span><button class="quiet" data-action="edit-reward" data-id="'+esc(r.id)+'">编辑</button><button class="quiet" data-action="delete-reward" data-id="'+esc(r.id)+'">移除</button></span></div>').join('')+'<button class="text-link" data-action="new-reward">＋ 添加小奖励</button></section><section class="setting-section"><h3>备份这本成长手册</h3><p class="small">数据保存在当前设备的浏览器里。清除网站数据、换设备或系统回收存储，可能丢失记录。建议每周导出一份，放到“文件”或网盘。</p><div class="backup-buttons"><button class="primary" data-action="export">导出备份</button><button class="secondary" data-action="import">导入备份</button><button class="secondary" data-action="persist">申请持久保存</button></div><p class="backup-status">'+(state.backupAt?'上次导出：'+new Date(state.backupAt).toLocaleString('zh-CN'):'还没有导出备份')+'</p><p class="small">持久保存能减少系统自动回收的风险，但不能代替备份。导入会替换此设备的全部记录。</p></section><section class="setting-section"><h3>安装与离线</h3><p class="small" id="offline-status">正在检查离线状态…</p><p class="small">安卓平板：首次联网打开 HTTPS 网址后，在支持 PWA 的浏览器里选择“安装应用”或“添加到主屏幕”。以后固定从这个入口使用。</p><p class="small">当前为家庭本地版，家长入口用于区分操作，没有密码锁。</p></section>');
+ if(!parent.isOpen()){parent.enter(settingsDialog);return;}
+ dialog('家长设置与备份','<form id="settings-form"><div class="form-grid"><label class="field">孩子的昵称<input name="nickname" maxlength="30" required value="'+esc(state.settings.nickname)+'"></label><label class="field">周中开始时间<input name="startTime" type="time" required value="'+esc(state.settings.startTime)+'"></label></div><div class="weekend-settings"><h3>周末：前一晚一起约定</h3><div class="form-grid">'+weekendDates().map(key=>'<label class="field">'+prettyDate(key)+'<input type="time" name="plan-'+key+'" value="'+esc(state.plans[key]||'')+'"></label>').join('')+'</div><p class="small">周六、周日分别设置；留空表示还没有约定。周末当天也可从任务里设置。</p></div><button class="primary full-width" type="submit">保存设置</button></form><section class="setting-section"><h3>商品管理 · 每次上架可兑换一次</h3>'+state.rewards.map(r=>'<div class="reward-setting"><span>'+esc(r.icon)+' '+esc(r.name)+' <small>'+r.cost+' 颗 · '+(r.listed?'已上架':'已下架')+'</small></span><span>'+(!r.listed?'<button class="quiet" data-action="restock" data-id="'+esc(r.id)+'">重新上架</button>':'')+'<button class="quiet" data-action="edit-reward" data-id="'+esc(r.id)+'">编辑</button><button class="quiet" data-action="delete-reward" data-id="'+esc(r.id)+'">移除</button></span></div>').join('')+'<button class="text-link" data-action="new-reward">＋ 添加小奖励</button></section><section class="setting-section"><h3>备份这本成长手册</h3><p class="small">数据保存在当前设备的浏览器里。清除网站数据、换设备或系统回收存储，可能丢失记录。建议每周导出一份，放到“文件”或网盘。</p><div class="backup-buttons"><button class="primary" data-action="export">导出备份</button><button class="secondary" data-action="import">导入备份</button><button class="secondary" data-action="persist">申请持久保存</button></div><p class="backup-status">'+(state.backupAt?'上次导出：'+new Date(state.backupAt).toLocaleString('zh-CN'):'还没有导出备份')+'</p><p class="small">持久保存能减少系统自动回收的风险，但不能代替备份。导入会替换此设备的全部记录。</p></section><section class="setting-section"><h3>安装与离线</h3><p class="small" id="offline-status">正在检查离线状态…</p><p class="small">安卓平板：首次联网打开 HTTPS 网址后，在支持 PWA 的浏览器里选择“安装应用”或“添加到主屏幕”。以后固定从这个入口使用。</p><p class="small">家长商品管理使用 PIN 解锁；孩子的每日任务照常打卡。</p></section>'+parent.controls());
  updateOfflineStatus();
 }
 async function updateOfflineStatus() {
@@ -305,11 +309,12 @@ async function updateOfflineStatus() {
  if(location.protocol==='file:'){el.textContent='直接打开文件不支持可靠的安装与离线缓存，请通过网页服务打开。';return;}
  if(!('serviceWorker' in navigator)||!window.isSecureContext){el.textContent='当前地址不支持离线安装。正式使用需要 HTTPS；电脑 localhost 可预览。';return;}
  const registration=await navigator.serviceWorker.getRegistration();
- const cache=await caches.open('growth-world-v4'); const ready=await cache.match('./index.html');
+ const cache=await caches.open('growth-world-v5'); const ready=await cache.match('./index.html');
  if(!el.isConnected)return;
  el.textContent=registration?.active&&ready?'离线文件已准备好。可以断网打开；记录仍保存在此设备。':'离线文件正在准备，请保持联网后重新查看。';
 }
 function rewardDialog(id) {
+ if(!parent.isOpen()){parent.enter(()=>rewardDialog(id));return;}
  const r=id?state.rewards.find(r=>r.id===id):{name:'',description:'',cost:8,icon:'🎁'};if(!r)return;
  dialog(id?'修改约定奖励':'一起约定小奖励','<form id="reward-form" data-id="'+esc(id||'')+'" class="reward-form"><label class="field">奖励名称<input name="name" required maxlength="60" placeholder="例如：一起搭一个方块小屋" value="'+esc(r.name)+'"></label><label class="field">具体约定<textarea name="description" maxlength="200" placeholder="约定时长、时间或预算，让奖励容易兑现。">'+esc(r.description)+'</textarea></label><div class="form-grid"><label class="field">需要的宝石（绿 / 红等值）<input name="cost" type="number" inputmode="numeric" min="1" max="10000" step="1" required value="'+r.cost+'"></label><label class="field">奖励图标<select name="icon">'+options(['🎁','🎮','🎬','🌳','🧱','📚','🍜','🚲','🎨','🧩'],r.icon)+'</select></label></div><p class="small">第一份奖励可以从 8 颗开始，根据孩子目前能做到的程度调整。基本陪伴不需要兑换。</p><div class="dialog-actions"><button class="secondary" type="button" data-close>取消</button><button class="primary" type="submit">保存约定</button></div></form>');
 }
@@ -325,6 +330,10 @@ document.addEventListener('click',async event=>{
  if(b.id==='wallet-btn'){go('rewards');return;}
  const id=b.dataset.id, action=b.dataset.action;
  if(!action||busy)return;
+ if(action==='manage-shop'){settingsDialog();return;}
+ if(['delete-reward','confirm-delete-reward','restock','confirm-restock','import','confirm-import'].includes(action)&&!parent.isOpen()){parent.enter(settingsDialog);return;}
+ if(action==='restock'){const r=state.rewards.find(r=>r.id===id);if(r&&!r.listed)confirmDialog('重新上架「'+r.name+'」？','上架后可兑换一次。旧兑换记录和余额保持不变。','confirm-restock',id,'重新上架');}
+ if(action==='confirm-restock')await commit(s=>{parent.requireParent();const r=s.rewards.find(r=>r.id===id);if(!r)throw new Error('商品已移除。');r.listed=true;},'商品已重新上架。',true);
  if(['task','undo-task','difficulty','diamond-task','undo-diamond','plan-day','ruby-task','undo-ruby'].includes(action)&&selectedDate!==dateKey()){toast('过期日期只能查看，不能再打卡。');return;}
  if(action==='task') {
    const i=Number(b.dataset.index),d=dayData();
@@ -375,16 +384,16 @@ document.addEventListener('click',async event=>{
  if(action==='new-reward')rewardDialog();
  if(action==='edit-reward')rewardDialog(id);
  if(action==='delete-reward')confirmDialog('移除这份奖励？','商店里不再展示它，过去的兑换记录仍然保留。','confirm-delete-reward',id,'移除');
- if(action==='confirm-delete-reward')await commit(s=>s.rewards=s.rewards.filter(r=>r.id!==id),'奖励已移除。',true);
- if(action==='redeem') {const r=state.rewards.find(r=>r.id===id);if(r&&balance()>=r.cost)confirmDialog('兑换「'+r.name+'」？','使用 '+r.cost+' 颗宝石（绿宝石与红宝石等值），兑换后还剩 '+(balance()-r.cost)+' 颗。请和家长确认这个约定。','confirm-redeem',id,'确认兑换');}
- if(action==='confirm-redeem') {const r=state.rewards.find(r=>r.id===id);if(!r||balance()<r.cost){formError('绿宝石和红宝石不足，或这份奖励已被修改。');return;}await commit(s=>s.redemptions.push({id:uid(),rewardId:r.id,name:r.name,cost:r.cost,...payment(r.cost,s),createdAt:new Date().toISOString(),fulfilledAt:null}),'兑换成功，和家长一起安排时间吧。',true);}
+ if(action==='confirm-delete-reward')await commit(s=>{parent.requireParent();s.rewards=s.rewards.filter(r=>r.id!==id);},'奖励已移除。',true);
+ if(action==='redeem') {const r=state.rewards.find(r=>r.id===id);if(r&&r.listed&&balance()>=r.cost)confirmDialog('兑换「'+r.name+'」？','使用 '+r.cost+' 颗宝石（绿宝石与红宝石等值），兑换后还剩 '+(balance()-r.cost)+' 颗。请和家长确认这个约定。','confirm-redeem',id,'确认兑换');}
+ if(action==='confirm-redeem')await commit(s=>{const r=s.rewards.find(r=>r.id===id);if(!r||!r.listed||balance(s)<r.cost)throw new Error('商品已下架或宝石不足，请重新查看商店。');s.redemptions.push({id:uid(),rewardId:r.id,name:r.name,cost:r.cost,...payment(r.cost,s),createdAt:new Date().toISOString(),fulfilledAt:null});r.listed=false;},'兑换成功，商品已下架，和家长一起安排时间吧。',true);
  if(action==='fulfill')confirmDialog('家长确认：已经兑现？','确认这份奖励已经完成，留下你们一起的好时光。','confirm-fulfill',id,'已经兑现');
  if(action==='confirm-fulfill')await commit(s=>{const r=s.redemptions.find(r=>r.id===id);if(r&&!r.fulfilledAt)r.fulfilledAt=new Date().toISOString();},'这份小期待已经兑现。',true);
  if(action==='cancel-redemption')confirmDialog('取消这次兑换？','尚未兑现的奖励可以取消，使用的绿宝石和红宝石会按原数量退回。','confirm-cancel-redemption',id,'取消兑换');
  if(action==='confirm-cancel-redemption')await commit(s=>s.redemptions=s.redemptions.filter(r=>r.id!==id||r.fulfilledAt),'兑换已取消，宝石已按原颜色退回。',true);
  if(action==='export')await exportBackup();
  if(action==='import')$('#import-file').click();
- if(action==='confirm-import'){if(!pendingImport)return;const imported=pendingImport;const ok=await commit(s=>{Object.keys(s).forEach(k=>delete s[k]);Object.assign(s,imported);},'备份已恢复。',true);if(ok)pendingImport=null;}
+ if(action==='confirm-import'){if(!pendingImport)return;const imported=structuredClone(pendingImport);const ok=await commit(s=>{parent.requireParent();imported.parentLock=s.parentLock;Object.keys(s).forEach(k=>delete s[k]);Object.assign(s,imported);},'备份已恢复。',true);if(ok)pendingImport=null;}
  if(action==='persist') {
    try {const granted=await navigator.storage?.persist?.();toast(granted?'浏览器已允许持久保存，仍请定期备份。':'浏览器暂未授予持久保存，请继续定期备份。');}catch{toast('此浏览器不支持申请持久保存，请定期备份。');}
  }
@@ -410,7 +419,7 @@ document.addEventListener('submit',async event=>{
   const finishedAt=data.get('finishedAt');if(!finishedAt||finishedAt>'20:00'||data.getAll('quality').length!==3||!data.get('parentConfirm')){formError('请核对三个动作、家长确认和 20:00 前的实际完成时间。');return;}
   const ok=await commit(s=>{requireToday();const d=s.days[selectedDate] ||= structuredClone(dayData());if(d.diamond)throw new Error('今天已经获得钻石，不能重复领取。');d.diamond=true;d.finishedAt=finishedAt;d.qualityChecks=[true,true,true];},'按时认真完成，获得 1 颗钻石！',true);if(ok)dayDialog();
  }
- if(form.id==='settings-form'){const nickname=data.get('nickname').trim();if(!nickname){formError('请填一个昵称。');return;}await commit(s=>{s.settings={nickname,startTime:data.get('startTime')};for(const key of weekendDates()){const value=data.get('plan-'+key);if(value)s.plans[key]=value;else delete s.plans[key];}},'设置与周末约定已保存。',true);}
+ if(form.id==='settings-form'){if(!parent.isOpen()){parent.enter(settingsDialog);return;}const nickname=data.get('nickname').trim();if(!nickname){formError('请填一个昵称。');return;}await commit(s=>{parent.requireParent();s.settings={nickname,startTime:data.get('startTime')};for(const key of weekendDates()){const value=data.get('plan-'+key);if(value)s.plans[key]=value;else delete s.plans[key];}},'设置与周末约定已保存。',true);}
  if(form.id==='record-form'){
    const total=Number(data.get('total')),wrong=Number(data.get('wrong')),title=data.get('title').trim();
    if(!title){formError('请写一下这次学习的范围或名称。');return;}
@@ -419,9 +428,10 @@ document.addEventListener('submit',async event=>{
    await commit(s=>{const i=s.records.findIndex(item=>item.id===r.id);if(i<0)s.records.push(r);else s.records[i]=r;},'学习记录已保存，绿宝石不受影响。',true);
  }
  if(form.id==='reward-form'){
+   if(!parent.isOpen()){parent.enter(settingsDialog);return;}
    const name=data.get('name').trim();if(!name){formError('请填一个奖励名称。');return;}
    const r={id:form.dataset.id||uid(),name,description:data.get('description').trim(),cost:Number(data.get('cost')),icon:data.get('icon')};
-   await commit(s=>{const i=s.rewards.findIndex(item=>item.id===r.id);if(i<0)s.rewards.push(r);else s.rewards[i]=r;},'小奖励已约定。',true);
+   await commit(s=>{parent.requireParent();const i=s.rewards.findIndex(item=>item.id===r.id);if(form.dataset.id&&i<0)throw new Error('商品已移除，请重新查看。');r.listed=i<0?true:s.rewards[i].listed;if(i<0)s.rewards.push(r);else s.rewards[i]=r;},'小奖励已约定。',true);
  }
 });
 async function exportBackup() {
@@ -432,7 +442,7 @@ async function exportBackup() {
  const ok=await commit(s=>s.backupAt=stamp,'已发起下载，请确认备份文件保存成功。');if(ok)settingsDialog();
 }
 $('#import-file').addEventListener('change',async event=>{
- const file=event.target.files[0];event.target.value='';if(!file)return;
+ const file=event.target.files[0];event.target.value='';if(!file)return;if(!parent.isOpen()){toast('请先输入家长 PIN 解锁，再导入备份。');return;}
  try {
    if(file.size>10*1024*1024)throw new Error('备份文件过大，请选择小于 10 MB 的文件。');
    const raw=JSON.parse(await file.text());if(raw.app!=='growth-world')throw new Error('这不是成长世界的备份文件。');
@@ -446,7 +456,7 @@ let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state){if(selectedDate!==dateKey()&&!state.days[selectedDate])selectedDate=dateKey();render();}});
 async function init() {
  try {
-   db=await openDB();const saved=await readDB();state=saved?validateState(saved):defaultState();if(saved&&saved.version!==3)await writeDB(state);
+   db=await openDB();const saved=await readDB();state=saved?validateState(saved):defaultState();if(saved&&saved.version!==4)await writeDB(state);
    db.onversionchange=()=>{db.close();toast('应用已在另一个页面更新，请刷新。');};
    page=['today','records','rewards'].includes(location.hash.slice(1))?location.hash.slice(1):'today';
    render();$('#save-state').textContent='已保存在此设备';

@@ -1,5 +1,5 @@
-const CACHE = 'growth-world-v4';
-const FILES = ['./', './index.html', './style.css', './app.js', './icon.svg', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
+const CACHE = 'growth-world-v5';
+const FILES = ['./', './index.html', './style.css', './app.js','./parent-gate.js', './icon.svg', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)).then(() => self.skipWaiting()));
 });

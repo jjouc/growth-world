@@ -29,3 +29,6 @@
 
 /* Keep the today flag inside the map after adding gem totals. */
 .day-node{transform:translate(-50%,-31px)}
+
+/* Parent PIN and shelf management */
+.parent-options{display:flex;gap:10px;flex-wrap:wrap;margin-top:15px}.parent-backup{margin-top:15px}.parent-recovery-code{display:block;padding:18px 10px;margin:18px 0;text-align:center;font:600 17px ui-monospace,monospace;letter-spacing:1px;border:1px solid var(--line);background:#fff9e9;color:#8b6a56;overflow-wrap:anywhere}.parent-confirm{display:flex;align-items:center;gap:9px;font-size:12px}.parent-confirm input{width:18px;height:18px;min-height:18px;margin:0}.parent-security h3{font-size:14px}.wish-setting,.reward-setting{flex-wrap:wrap}.wish-setting>div,.reward-setting>span:last-child{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}@media(max-width:560px){.parent-recovery-code{font-size:13px;letter-spacing:0}.parent-options button{font-size:11px}}
