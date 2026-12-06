@@ -94,24 +94,26 @@ function validateState(raw){
  if(!s||s.version!==5||!ParentGate.valid(s.parentLock))throw new Error('不支持的备份版本或家长 PIN 格式不正确。');
  if(!Array.isArray(s.rewards)||!s.rewards.every(r=>typeof r.listed==='boolean'))throw new Error('商品上架状态不正确。');
  const legacy=cloneState(s);legacy.version=1;legacy.draws=[];validateLegacyState(legacy);
- const fail=()=>{throw new Error('备份中的宝石、额外任务、计划或卡片数据不正确。');};
+ const fail=detail=>{throw new Error(detail||'本地记录中的宝石、额外任务、计划或卡片数据不正确。');};
  const time=v=>typeof v==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
  const validDate=v=>typeof v==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)&&!isNaN(localDate(v))&&dateKey(localDate(v))===v&&v>='2000-01-01'&&v<='2100-12-31';
  const stamp=v=>typeof v==='string'&&v.length<=40&&!isNaN(Date.parse(v));
  if(!s.plans||typeof s.plans!=='object'||Array.isArray(s.plans)||Object.keys(s.plans).length>37000)fail();
- for(const [key,v] of Object.entries(s.plans))if(!validDate(key)||!isWeekend(key)||!time(v))fail();
+ for(const [key,v] of Object.entries(s.plans))if(!validDate(key)||!isWeekend(key)||!time(v))fail(key+' 的周末开始计划不正确。');
  for(const [key,d] of Object.entries(s.days)){
-  if(typeof d.netherite!=='boolean'||!Array.isArray(d.weekendChecks)||d.weekendChecks.length!==3||!d.weekendChecks.every(v=>typeof v==='boolean')||(d.weekendFinishedAt!==null&&!time(d.weekendFinishedAt)))fail();
-  if(d.netherite&&(!isFriday(key)||!d.weekendChecks.every(Boolean)||!d.weekendFinishedAt||d.weekendFinishedAt>'20:00'))fail();
-  if(!Array.isArray(d.extraTasks)||d.extraTasks.length!==4||!d.extraTasks.every(v=>v===null||(time(v)&&v<='20:30'))||(!isWednesday(key)&&countRuby(d)>0))fail();
-  if(typeof d.diamond!=='boolean'||!Array.isArray(d.qualityChecks)||d.qualityChecks.length!==3||!d.qualityChecks.every(v=>typeof v==='boolean')||(d.finishedAt!==null&&!time(d.finishedAt)))fail();
-  if(d.diamond&&(!d.qualityChecks.every(Boolean)||!d.finishedAt||d.finishedAt>'20:00'))fail();
+  if(typeof d.netherite!=='boolean'||!Array.isArray(d.weekendChecks)||d.weekendChecks.length!==3||!d.weekendChecks.every(v=>typeof v==='boolean')||(d.weekendFinishedAt!==null&&!time(d.weekendFinishedAt)))fail(key+' 的下界合金任务字段不完整。');
+  if(d.netherite&&(!isFriday(key)||!d.weekendChecks.every(Boolean)||!d.weekendFinishedAt||d.weekendFinishedAt>'20:00'))fail(key+' 的下界合金领取条件不正确。');
+  if(!Array.isArray(d.extraTasks)||d.extraTasks.length!==4||!d.extraTasks.every(v=>v===null||(time(v)&&v<='20:30'))||(!isWednesday(key)&&countRuby(d)>0))fail(key+' 的周三红宝石任务或完成时间不正确。');
+  if(typeof d.diamond!=='boolean'||!Array.isArray(d.qualityChecks)||d.qualityChecks.length!==3||!d.qualityChecks.every(v=>typeof v==='boolean')||(d.finishedAt!==null&&!time(d.finishedAt)))fail(key+' 的钻石任务字段不完整。');
+  if(d.diamond&&(!d.qualityChecks.every(Boolean)||!d.finishedAt||d.finishedAt>'20:00'))fail(key+' 的钻石领取条件不正确。');
  }
  if(!Array.isArray(s.draws)||s.draws.length>10000)fail();const ids=new Set();
  for(const r of s.draws){if(!r||typeof r.id!=='string'||!r.id||r.id.length>100||ids.has(r.id)||!cardTypes.some(c=>c.id===r.cardId)||!['emerald','diamond','netherite'].includes(r.currency)||r.cost!==(r.currency==='emerald'?20:1)||!stamp(r.createdAt)||(r.usedAt!==null&&!stamp(r.usedAt)))fail();ids.add(r.id);}
- for(const r of [...s.redemptions,...s.draws])if(!Number.isInteger(r.rubyCost)||r.rubyCost<0||r.rubyCost>r.cost||(r.currency!=='emerald'&&r.rubyCost!==0))fail();
+ // Reward redemptions have no currency field and may mix green and red gems.
+ for(const r of [...s.redemptions,...s.draws])if(!Number.isInteger(r.rubyCost)||r.rubyCost<0||r.rubyCost>r.cost)fail('兑换或抽卡记录的红宝石扣款数量不正确。');
+ for(const r of s.draws)if(r.currency!=='emerald'&&r.rubyCost!==0)fail('钻石或下界合金抽卡不能扣除红宝石。');
  for(const r of s.draws)if(r.currency==='netherite'&&!leisureCards().some(c=>c.id===r.cardId))fail();
- if(emeraldBalance(s)<0||rubyBalance(s)<0||diamondBalance(s)<0||netheriteBalance(s)<0)fail();return s;
+ if(emeraldBalance(s)<0||rubyBalance(s)<0||diamondBalance(s)<0||netheriteBalance(s)<0)fail('累计获得与兑换记录不一致，至少一种宝石余额为负。');return s;
 }
 const monthThemes=[
  ['雪原探宝记','积雪平原','#e4ede0','#cdddc4','#b6d8e8','snow'],['冰河探宝记','冰刺平原','#dbe9e9','#bfd8dd','#a6cddf','ice'],
@@ -337,7 +339,7 @@ async function updateOfflineStatus() {
  if(location.protocol==='file:'){el.textContent='直接打开文件不支持可靠的安装与离线缓存，请通过网页服务打开。';return;}
  if(!('serviceWorker' in navigator)||!window.isSecureContext){el.textContent='当前地址不支持离线安装。正式使用需要 HTTPS；电脑 localhost 可预览。';return;}
  const registration=await navigator.serviceWorker.getRegistration();
- const cache=await caches.open('growth-world-v8'); const ready=await cache.match('./index.html');
+ const cache=await caches.open('growth-world-v9'); const ready=await cache.match('./index.html');
  if(!el.isConnected)return;
  el.textContent=registration?.waiting?'新版本已准备好，请关闭所有成长世界页面和桌面应用后重新打开。':registration?.active&&ready?'离线文件已准备好。可以断网打开；记录仍保存在此设备。':'离线文件正在准备，请保持联网后重新查看。';
 }
@@ -352,6 +354,8 @@ function confirmDialog(title,description,action,id,label='确认') {
 
 document.addEventListener('click',async event=>{
  const b=event.target.closest('button');if(!b)return;
+ if(b.dataset.action==='export-recovery'){await exportRecovery();return;}
+ if(!state)return;
  if(b.hasAttribute('data-close')){$('#editor').close();return;}
  if(b.dataset.page){go(b.dataset.page);return;}
  if(b.id==='settings-btn'){settingsDialog();return;}
@@ -435,7 +439,7 @@ document.addEventListener('change',event=>{
  if(event.target.id==='kind-filter'){filters.kind=event.target.value;render();}
 });
 document.addEventListener('submit',async event=>{
- const form=event.target;event.preventDefault();if(busy||!form.checkValidity())return;
+ const form=event.target;event.preventDefault();if(!state||busy||!form.checkValidity())return;
  const data=new FormData(form);
  if(['difficulty-form','diamond-form','plan-form','ruby-form','netherite-form'].includes(form.id)&&selectedDate!==dateKey()){formError('这一天已经结束，不能再打卡。');return;}
  if(form.id==='difficulty-form'){const choice=data.get('difficulty');if(!choice){formError('先选一下今天的情况。');return;}const already=dayData().tasks[1];const ok=await commit(s=>{requireToday();const d=s.days[selectedDate] ||= cloneState(dayData());d.tasks[1]=true;d.difficulty=choice;},already?'今天的办法已更新。':'你找到了办法，获得 1 颗绿宝石。',true);if(ok)dayDialog();}
@@ -509,12 +513,25 @@ window.addEventListener('focus',refreshFromStorage);
 window.addEventListener('pageshow',refreshFromStorage);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshFromStorage();});
 async function init() {
+ // Check for program updates even when local records cannot pass validation.
+ if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').then(r=>r.update()).catch(()=>{});
  try {
    db=await openDB();const saved=await readDB();state=saved?validateState(saved):defaultState();if(saved&&saved.version!==5)await writeDB(state);
    db.onversionchange=()=>{db.close();toast('应用已在另一个页面更新，请刷新。');};
    page=['today','records','rewards'].includes(location.hash.slice(1))?location.hash.slice(1):'today';
    render();$('#save-state').textContent='已保存在此设备';
    if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线文件尚未准备好，当前可以联网使用。'));
- }catch(error){$('#save-state').textContent='本地存储未能打开';$('#content').innerHTML=empty('暂时无法打开成长手册','请使用普通浏览模式，通过网页服务打开，并确认设备有可用存储空间。不会覆盖已有数据。')+'<p class="small">'+esc(error.message)+'</p>';}
+ }catch(error){
+  state=null;$('#save-state').textContent='启动未完成 · 程序 v9';
+  $('#content').innerHTML=empty('暂时无法打开成长手册','已有记录未被替换。请先导出原始记录，不要清除网站数据。',db?'<button class="primary" data-action="export-recovery">导出原始记录</button>':'')+'<div class="form-error" role="alert"><strong>具体原因：</strong>'+esc(error.message||error.name||'未知启动错误')+'</div><p class="small">程序 v9。若仍无法打开，请将这条具体原因发给家长或维护者。联网检查到更新后，关闭全部应用页面再重新打开。</p>';
+ }
+}
+async function exportRecovery() {
+ try {
+  const raw=await readDB();if(!raw){toast('没有读到可导出的本地记录。');return;}
+  const stamp=new Date().toISOString(),blob=new Blob([JSON.stringify({app:'growth-world',exportedAt:stamp,recovery:true,data:raw},null,2)],{type:'application/json'});
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='成长世界原始记录-'+dateKey()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
+  toast('已发起原始记录下载，请确认文件保存成功。原记录未作修改。');
+ }catch(error){toast('原始记录导出失败：'+error.message);}
 }
 init();
