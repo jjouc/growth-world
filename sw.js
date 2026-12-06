@@ -1,8 +1,9 @@
-const CACHE = 'growth-world-v9';
+const CACHE = 'growth-world-v10';
 const FILES = ['./', './index.html', './style.css', './app.js','./parent-gate.js', './icon.svg', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 self.addEventListener('install', event => {
   // Wait until old app windows close before replacing their resource version.
-  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES)));
+  // Refresh the HTTP cache too: a new worker must not pre-cache old app.js.
+  event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(FILES.map(path => new Request(path, {cache: 'reload'})))));
 });
 self.addEventListener('activate', event => {
   event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('growth-world-') && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim()));

@@ -339,7 +339,7 @@ async function updateOfflineStatus() {
  if(location.protocol==='file:'){el.textContent='直接打开文件不支持可靠的安装与离线缓存，请通过网页服务打开。';return;}
  if(!('serviceWorker' in navigator)||!window.isSecureContext){el.textContent='当前地址不支持离线安装。正式使用需要 HTTPS；电脑 localhost 可预览。';return;}
  const registration=await navigator.serviceWorker.getRegistration();
- const cache=await caches.open('growth-world-v9'); const ready=await cache.match('./index.html');
+ const cache=await caches.open('growth-world-v10'); const ready=await cache.match('./index.html');
  if(!el.isConnected)return;
  el.textContent=registration?.waiting?'新版本已准备好，请关闭所有成长世界页面和桌面应用后重新打开。':registration?.active&&ready?'离线文件已准备好。可以断网打开；记录仍保存在此设备。':'离线文件正在准备，请保持联网后重新查看。';
 }
@@ -522,8 +522,8 @@ async function init() {
    render();$('#save-state').textContent='已保存在此设备';
    if('serviceWorker' in navigator&&window.isSecureContext&&location.protocol!=='file:') navigator.serviceWorker.register('./sw.js').catch(()=>toast('离线文件尚未准备好，当前可以联网使用。'));
  }catch(error){
-  state=null;$('#save-state').textContent='启动未完成 · 程序 v9';
-  $('#content').innerHTML=empty('暂时无法打开成长手册','已有记录未被替换。请先导出原始记录，不要清除网站数据。',db?'<button class="primary" data-action="export-recovery">导出原始记录</button>':'')+'<div class="form-error" role="alert"><strong>具体原因：</strong>'+esc(error.message||error.name||'未知启动错误')+'</div><p class="small">程序 v9。若仍无法打开，请将这条具体原因发给家长或维护者。联网检查到更新后，关闭全部应用页面再重新打开。</p>';
+  state=null;$('#save-state').textContent='启动未完成 · 程序 v10';
+  $('#content').innerHTML=empty('暂时无法打开成长手册','已有记录未被替换。请先导出原始记录，不要清除网站数据。',db?'<button class="primary" data-action="export-recovery">导出原始记录</button>':'')+'<div class="form-error" role="alert"><strong>具体原因：</strong>'+esc(error.message||error.name||'未知启动错误')+'</div><p class="small">程序 v10。若仍无法打开，请将这条具体原因发给家长或维护者。联网检查到更新后，关闭全部应用页面再重新打开。</p>';
  }
 }
 async function exportRecovery() {
