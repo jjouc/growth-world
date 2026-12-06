@@ -1,4 +1,4 @@
-const CACHE = 'growth-world-v10';
+const CACHE = 'growth-world-v11';
 const FILES = ['./', './index.html', './style.css', './app.js','./parent-gate.js', './icon.svg', './icon-192.png', './icon-512.png', './manifest.webmanifest'];
 self.addEventListener('install', event => {
   // Wait until old app windows close before replacing their resource version.
