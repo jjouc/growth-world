@@ -6,6 +6,8 @@ const dateKey = (d = new Date()) => [d.getFullYear(), String(d.getMonth()+1).pad
 const localDate = s => new Date(s + 'T12:00:00');
 const prettyDate = s => localDate(s).toLocaleDateString('zh-CN', {month:'long',day:'numeric',weekday:'short'});
 const uid = () => crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2);
+// State and backups contain only JSON values; support older Android browsers.
+const cloneState = value => JSON.parse(JSON.stringify(value));
 const subjects = ['语文','数学','英语','其他'];
 const kinds = ['默写','单元测验','期中考试','期末考试','日常练习','其他'];
 const causes = ['没记住','字形混淆','同音字混淆','漏题','抄错数字','计算错误','不懂题意','不会方法','待确认'];
@@ -84,14 +86,14 @@ const plannedTime=key=>isWeekend(key)?state.plans[key]||'':state.settings.startT
 const currentTime=()=>new Date().toTimeString().slice(0,5);
 function requireToday(){if(selectedDate!==dateKey())throw new Error('这一天已结束，只能查看，不能补打卡或修改任务。');}
 function validateState(raw){
- let s=structuredClone(raw);
+ let s=cloneState(raw);
  if(s?.version===1){validateLegacyState(s);s.version=2;s.plans={};s.draws=[];Object.values(s.days).forEach(d=>Object.assign(d,{diamond:false,finishedAt:null,qualityChecks:[false,false,false]}));}
  if(s?.version===2){s.version=3;Object.values(s.days).forEach(d=>d.extraTasks=[null,null,null,null]);s.redemptions.forEach(r=>r.rubyCost=0);s.draws.forEach(r=>r.rubyCost=0);}
  if(s?.version===3){s.version=4;s.parentLock=null;for(const r of s.rewards)r.listed=!s.redemptions.some(x=>x.rewardId===r.id);}
  if(s?.version===4){s.version=5;Object.values(s.days).forEach(d=>Object.assign(d,{netherite:false,weekendFinishedAt:null,weekendChecks:[false,false,false]}));}
  if(!s||s.version!==5||!ParentGate.valid(s.parentLock))throw new Error('不支持的备份版本或家长 PIN 格式不正确。');
  if(!Array.isArray(s.rewards)||!s.rewards.every(r=>typeof r.listed==='boolean'))throw new Error('商品上架状态不正确。');
- const legacy=structuredClone(s);legacy.version=1;legacy.draws=[];validateLegacyState(legacy);
+ const legacy=cloneState(s);legacy.version=1;legacy.draws=[];validateLegacyState(legacy);
  const fail=()=>{throw new Error('备份中的宝石、额外任务、计划或卡片数据不正确。');};
  const time=v=>typeof v==='string'&&/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
  const validDate=v=>typeof v==='string'&&/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(v)&&!isNaN(localDate(v))&&dateKey(localDate(v))===v&&v>='2000-01-01'&&v<='2100-12-31';
@@ -154,7 +156,7 @@ function writeDB(next) {
   const tx=db.transaction('data','readwrite');let conflict=null;
   const store=tx.objectStore('data'),request=store.get('state');
   request.onsuccess=()=>{
-   try{if(request.result&&JSON.stringify(validateState(request.result))!==JSON.stringify(state)){conflict=new Error('另一窗口更新了记录，请刷新后再操作。');tx.abort();return;}store.put(next,'state');}
+   try{if(request.result&&JSON.stringify(validateState(request.result))!==JSON.stringify(state)){conflict=new Error('另一窗口更新了记录，正在读取最新记录，请重新打开任务。');conflict.code='STATE_CONFLICT';tx.abort();return;}store.put(next,'state');}
    catch(error){conflict=error;tx.abort();}
   };
   tx.oncomplete=()=>resolve();tx.onerror=()=>reject(conflict||tx.error);tx.onabort=()=>reject(conflict||tx.error||new Error('保存被中断'));
@@ -162,10 +164,10 @@ function writeDB(next) {
 }
 async function commit(mutator, message, close=false) {
   if(busy) return false;
-  busy=true;
+  busy=true;let reload=false;
   $('#save-state').textContent='正在保存…';
   try {
-    const next=structuredClone(state);
+    const next=cloneState(state);
     mutator(next);
     validateState(next);
     await writeDB(next);
@@ -176,10 +178,11 @@ async function commit(mutator, message, close=false) {
     if(message) toast(message);
     return true;
   } catch(error) {
+    reload=error.code==='STATE_CONFLICT';
     $('#save-state').textContent='保存失败，请导出备份';
     if($('#editor').open) formError('保存失败：'+error.message); else toast('保存失败：'+error.message);
     return false;
-  } finally {busy=false;}
+  } finally {busy=false;if(reload)await refreshFromStorage();}
 }
 function toast(message) {
   clearTimeout(toastTimer); const el=$('#toast'); el.textContent=message; el.hidden=false;
@@ -334,9 +337,9 @@ async function updateOfflineStatus() {
  if(location.protocol==='file:'){el.textContent='直接打开文件不支持可靠的安装与离线缓存，请通过网页服务打开。';return;}
  if(!('serviceWorker' in navigator)||!window.isSecureContext){el.textContent='当前地址不支持离线安装。正式使用需要 HTTPS；电脑 localhost 可预览。';return;}
  const registration=await navigator.serviceWorker.getRegistration();
- const cache=await caches.open('growth-world-v7'); const ready=await cache.match('./index.html');
+ const cache=await caches.open('growth-world-v8'); const ready=await cache.match('./index.html');
  if(!el.isConnected)return;
- el.textContent=registration?.active&&ready?'离线文件已准备好。可以断网打开；记录仍保存在此设备。':'离线文件正在准备，请保持联网后重新查看。';
+ el.textContent=registration?.waiting?'新版本已准备好，请关闭所有成长世界页面和桌面应用后重新打开。':registration?.active&&ready?'离线文件已准备好。可以断网打开；记录仍保存在此设备。':'离线文件正在准备，请保持联网后重新查看。';
 }
 function rewardDialog(id) {
  if(!parent.isOpen()){parent.enter(()=>rewardDialog(id));return;}
@@ -365,7 +368,7 @@ document.addEventListener('click',async event=>{
    if(i===0&&!plannedTime(selectedDate)){planDialog();return;}
    if(i===1&&!d.tasks[1]){difficultyDialog();return;}
    if(d.tasks[i]){confirmDialog('修正这条记录？','如果刚才点错了，可以修正；这不是扣罚。已经兑换的奖励不能因此产生负余额。','undo-task',String(i),'修正记录');return;}
-   const ok=await commit(s=>{requireToday();const day=s.days[selectedDate] ||= structuredClone(d);day.tasks[i]=true;},'获得 1 颗绿宝石。');if(ok)dayDialog();
+   const ok=await commit(s=>{requireToday();const day=s.days[selectedDate] ||= cloneState(d);day.tasks[i]=true;},'获得 1 颗绿宝石。');if(ok)dayDialog();
  }
  if(action==='undo-task') {
    if(emeraldBalance()<1){formError('这颗绿宝石已经用于兑换。请先取消尚未兑现的兑换，再修正记录。');return;}
@@ -421,7 +424,7 @@ document.addEventListener('click',async event=>{
  if(action==='confirm-cancel-redemption')await commit(s=>s.redemptions=s.redemptions.filter(r=>r.id!==id||r.fulfilledAt),'兑换已取消，宝石已按原颜色退回。',true);
  if(action==='export')await exportBackup();
  if(action==='import')$('#import-file').click();
- if(action==='confirm-import'){if(!pendingImport)return;const imported=structuredClone(pendingImport);const ok=await commit(s=>{parent.requireParent();imported.parentLock=s.parentLock;Object.keys(s).forEach(k=>delete s[k]);Object.assign(s,imported);},'备份已恢复。',true);if(ok)pendingImport=null;}
+ if(action==='confirm-import'){if(!pendingImport)return;const imported=cloneState(pendingImport);const ok=await commit(s=>{parent.requireParent();imported.parentLock=s.parentLock;Object.keys(s).forEach(k=>delete s[k]);Object.assign(s,imported);},'备份已恢复。',true);if(ok)pendingImport=null;}
  if(action==='persist') {
    try {const granted=await navigator.storage?.persist?.();toast(granted?'浏览器已允许持久保存，仍请定期备份。':'浏览器暂未授予持久保存，请继续定期备份。');}catch{toast('此浏览器不支持申请持久保存，请定期备份。');}
  }
@@ -435,20 +438,20 @@ document.addEventListener('submit',async event=>{
  const form=event.target;event.preventDefault();if(busy||!form.checkValidity())return;
  const data=new FormData(form);
  if(['difficulty-form','diamond-form','plan-form','ruby-form','netherite-form'].includes(form.id)&&selectedDate!==dateKey()){formError('这一天已经结束，不能再打卡。');return;}
- if(form.id==='difficulty-form'){const choice=data.get('difficulty');if(!choice){formError('先选一下今天的情况。');return;}const already=dayData().tasks[1];const ok=await commit(s=>{requireToday();const d=s.days[selectedDate] ||= structuredClone(dayData());d.tasks[1]=true;d.difficulty=choice;},already?'今天的办法已更新。':'你找到了办法，获得 1 颗绿宝石。',true);if(ok)dayDialog();}
+ if(form.id==='difficulty-form'){const choice=data.get('difficulty');if(!choice){formError('先选一下今天的情况。');return;}const already=dayData().tasks[1];const ok=await commit(s=>{requireToday();const d=s.days[selectedDate] ||= cloneState(dayData());d.tasks[1]=true;d.difficulty=choice;},already?'今天的办法已更新。':'你找到了办法，获得 1 颗绿宝石。',true);if(ok)dayDialog();}
  if(form.id==='plan-form'){
   const time=data.get('planTime');const ok=await commit(s=>{requireToday();if(!isWeekend(selectedDate))throw new Error('周中使用固定开始时间。');s.plans[selectedDate]=time;},'今日约定已保存。',true);if(ok)dayDialog();
  }
  if(form.id==='ruby-form'){
   const i=Number(form.dataset.index),finishedAt=data.get('finishedAt');
-  const ok=await commit(s=>{requireToday();if(!isWednesday(selectedDate)||!Number.isInteger(i)||i<0||i>=4)throw new Error('只有周三可以领取额外任务奖励。');if(typeof finishedAt!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(finishedAt)||finishedAt>'20:30')throw new Error('请填写不晚于 20:30 的实际完成时间。');const d=s.days[selectedDate] ||= structuredClone(dayData());if(d.extraTasks[i])throw new Error('这一项已获得红宝石，不能重复领取。');d.extraTasks[i]=finishedAt;},'获得 1 颗红宝石！',true);if(ok)dayDialog();
+  const ok=await commit(s=>{requireToday();if(!isWednesday(selectedDate)||!Number.isInteger(i)||i<0||i>=4)throw new Error('只有周三可以领取额外任务奖励。');if(typeof finishedAt!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(finishedAt)||finishedAt>'20:30')throw new Error('请填写不晚于 20:30 的实际完成时间。');const d=s.days[selectedDate] ||= cloneState(dayData());if(d.extraTasks[i])throw new Error('这一项已获得红宝石，不能重复领取。');d.extraTasks[i]=finishedAt;},'获得 1 颗红宝石！',true);if(ok)dayDialog();
  }
  if(form.id==='netherite-form'){
-  const finishedAt=data.get('finishedAt');const ok=await commit(s=>{requireToday();parent.requireParent();if(!isFriday(selectedDate)||!finishedAt||finishedAt>'20:00'||data.getAll('weekendQuality').length!==3||!data.get('parentConfirm'))throw new Error('请由家长确认全部周末作业、检查订正与 20:00 前的实际完成时间。');const d=s.days[selectedDate] ||= structuredClone(dayData());if(d.netherite)throw new Error('这个周五已领取下界合金锭，不能重复。');d.netherite=true;d.weekendFinishedAt=finishedAt;d.weekendChecks=[true,true,true];},'周末作业提前完成，获得 1 块下界合金锭！',true);if(ok)dayDialog();
+  const finishedAt=data.get('finishedAt');const ok=await commit(s=>{requireToday();parent.requireParent();if(!isFriday(selectedDate)||!finishedAt||finishedAt>'20:00'||data.getAll('weekendQuality').length!==3||!data.get('parentConfirm'))throw new Error('请由家长确认全部周末作业、检查订正与 20:00 前的实际完成时间。');const d=s.days[selectedDate] ||= cloneState(dayData());if(d.netherite)throw new Error('这个周五已领取下界合金锭，不能重复。');d.netherite=true;d.weekendFinishedAt=finishedAt;d.weekendChecks=[true,true,true];},'周末作业提前完成，获得 1 块下界合金锭！',true);if(ok)dayDialog();
  }
  if(form.id==='diamond-form'){
   const finishedAt=data.get('finishedAt');if(!finishedAt||finishedAt>'20:00'||data.getAll('quality').length!==3||!data.get('parentConfirm')){formError('请核对三个动作、家长确认和 20:00 前的实际完成时间。');return;}
-  const ok=await commit(s=>{requireToday();const d=s.days[selectedDate] ||= structuredClone(dayData());if(d.diamond)throw new Error('今天已经获得钻石，不能重复领取。');d.diamond=true;d.finishedAt=finishedAt;d.qualityChecks=[true,true,true];},'按时认真完成，获得 1 颗钻石！',true);if(ok)dayDialog();
+  const ok=await commit(s=>{requireToday();const d=s.days[selectedDate] ||= cloneState(dayData());if(d.diamond)throw new Error('今天已经获得钻石，不能重复领取。');d.diamond=true;d.finishedAt=finishedAt;d.qualityChecks=[true,true,true];},'按时认真完成，获得 1 颗钻石！',true);if(ok)dayDialog();
  }
  if(form.id==='settings-form'){if(!parent.isOpen()){parent.enter(settingsDialog);return;}const nickname=data.get('nickname').trim();if(!nickname){formError('请填一个昵称。');return;}await commit(s=>{parent.requireParent();s.settings={nickname,startTime:data.get('startTime')};for(const key of weekendDates()){const value=data.get('plan-'+key);if(value)s.plans[key]=value;else delete s.plans[key];}},'设置与周末约定已保存。',true);}
  if(form.id==='record-form'){
@@ -467,7 +470,7 @@ document.addEventListener('submit',async event=>{
 });
 async function exportBackup() {
  const stamp=new Date().toISOString();
- const exported=structuredClone(state);exported.backupAt=stamp;
+ const exported=cloneState(state);exported.backupAt=stamp;
  const blob=new Blob([JSON.stringify({app:'growth-world',exportedAt:stamp,data:exported},null,2)],{type:'application/json'});
  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='成长世界备份-'+dateKey()+'.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);
  const ok=await commit(s=>s.backupAt=stamp,'已发起下载，请确认备份文件保存成功。');if(ok)settingsDialog();
@@ -484,7 +487,27 @@ $('#import-file').addEventListener('change',async event=>{
 $('#editor').addEventListener('close',()=>{pendingImport=null;});
 window.addEventListener('hashchange',()=>{const next=location.hash.slice(1);if(['today','records','rewards'].includes(next)){page=next;render();}else if(next==='growth'){go('today');}});
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(page==='today')render();},120);});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state){if(selectedDate!==dateKey()&&!state.days[selectedDate])selectedDate=dateKey();render();}});
+let refreshing=false;
+async function refreshFromStorage() {
+ if(!db||!state||busy||refreshing||document.hidden)return;
+ refreshing=true;
+ const previous=state;
+ try {
+  const saved=await readDB();
+  if(busy||state!==previous)return;
+  const next=saved?validateState(saved):null;
+  if(next&&JSON.stringify(next)!==JSON.stringify(state)){
+   state=next;pendingImport=null;
+   if($('#editor').open)$('#editor').close();
+   render();$('#save-state').textContent='已保存在此设备';
+   toast('已读取另一入口保存的最新记录，请重新打开任务。');
+  }else render();
+ }catch(error){toast('读取最新记录失败：'+error.message);}
+ finally{refreshing=false;}
+}
+window.addEventListener('focus',refreshFromStorage);
+window.addEventListener('pageshow',refreshFromStorage);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshFromStorage();});
 async function init() {
  try {
    db=await openDB();const saved=await readDB();state=saved?validateState(saved):defaultState();if(saved&&saved.version!==5)await writeDB(state);
